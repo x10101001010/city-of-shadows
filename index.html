@@ -1233,6 +1233,8 @@ var COS_CHARS = [
   window.cosKey = function (code, on) { keys[code] = on; if (on && code === "KeyE") pressedE = true; };
   var locked = false;
   var startEl = document.getElementById("start");
+  // Track only the first real game start on this page load; resuming after pause won't count again.
+  var cosGameStartTracked = false;
   window.addEventListener("keydown", function (e) { keys[e.code] = true; if (e.code === "Space") e.preventDefault();
     if (e.code === "KeyE" && !e.repeat) pressedE = true;
   });
@@ -1241,6 +1243,15 @@ var COS_CHARS = [
     if (ev && ev.target && ev.target.closest && ev.target.closest("[data-nolock]")) return;
     if (renderer.domElement.requestPointerLock) renderer.domElement.requestPointerLock();
     startEl.style.display = "none";
+    if (!cosGameStartTracked) {
+      cosGameStartTracked = true;
+      if (typeof window.gtag === "function") {
+        window.gtag("event", "game_start", {
+          game_name: "City of Shadows",
+          game_stage: "3.5"
+        });
+      }
+    }
     initAudio();
   });
   document.addEventListener("pointerlockchange", function () {
