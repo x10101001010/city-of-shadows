@@ -85,7 +85,7 @@
   .m-arrow { position: relative; z-index: 2; flex: none; width: 52px; height: 52px; border-radius: 50%; cursor: pointer; font-size: 30px; line-height: 1;
              color: #ffe2bd; background: rgba(0,0,0,.45); border: 1px solid rgba(255,190,110,.5); transition: all .2s; font-family: inherit; }
   .m-arrow:hover { background: rgba(255,140,60,.25); box-shadow: 0 0 16px rgba(255,150,60,.35); }
-  .m-foot { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font-size: 12px; opacity: .55; letter-spacing: .5px; z-index: 2; pointer-events: none; }
+  .m-foot { margin-top: 10px; text-align: center; font-size: 11px; letter-spacing: 2px; opacity: .55; text-align: center; font-size: 12px; opacity: .55; letter-spacing: .5px; z-index: 2; pointer-events: none; }
 
   /* ---------- Modals (settings / controls) ---------- */
   .modal { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 16px;
@@ -221,22 +221,32 @@
   <nav class="m-nav">
     <div class="m-nav-h">MENYU</div>
     <button class="m-btn primary" id="mPlay"><i>01</i><span class="m-txt"><span class="m-t">O'YINNI BOSHLASH</span><span class="m-d">Tanlangan personaj bilan shaharga tushasiz</span></span></button>
-    <button class="m-btn" id="mChar"><i>02</i><span class="m-txt"><span class="m-t">PERSONAJNI TANLASH</span><span class="m-d">Keyingi personajga o'tish</span></span></button>
+    <button class="m-btn" id="mWardrobe"><i>02</i><span class="m-txt"><span class="m-t">👕 KIYIM ILGICH</span><span class="m-d">Kiyim va ranglarni o'zgartirish</span></span></button>
     <button class="m-btn" id="mSet"><i>03</i><span class="m-txt"><span class="m-t">SOZLAMALAR</span><span class="m-d">Grafika sifati, soyalar, ko'rinish masofasi</span></span></button>
     <button class="m-btn" id="mHelp"><i>04</i><span class="m-txt"><span class="m-t">BOSHQARUV</span><span class="m-d">Klaviatura va sichqoncha tugmalari</span></span></button>
   </nav>
   <section class="m-stage">
-    <button class="m-arrow" id="mPrev" aria-label="Oldingi personaj"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
     <div class="m-figure">
       <div id="mPortrait"></div>
       <div class="m-name" id="mName"></div>
       <div class="m-rule"></div>
       <div class="m-role" id="mRole"></div>
-      <div class="m-dots" id="mDots"></div>
+      <div class="m-foot">Joriy tanlangan skin</div>
     </div>
-    <button class="m-arrow" id="mNext" aria-label="Keyingi personaj"><svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>
   </section>
-  <div class="m-foot">Personajni ‹ › tugmalari yoki strelkalar bilan tanlang</div>
+</div>
+
+<div id="wardrobe" class="modal" style="display:none">
+  <div class="m-panel">
+    <h2>KIYIMLAR</h2>
+    <p style="text-align:center;opacity:.75;margin:-6px 0 18px">Joriy skin kiyim ranglarini tanlang</p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:center">
+      <label for="wardShirt">Ko'ylak rangi</label><input id="wardShirt" type="color" value="#c0392b" style="width:100%;height:42px">
+      <label for="wardPants">Shim rangi</label><input id="wardPants" type="color" value="#2c3e66" style="width:100%;height:42px">
+    </div>
+    <button class="m-close" id="wardSave">SAQLASH</button>
+    <button class="m-close" id="wardClose">ORQAGA</button>
+  </div>
 </div>
 
 <div id="settings" class="modal" style="display:none">
@@ -308,8 +318,19 @@ var COS_CHARS = [
   var ss = window.sessionStorage;
   var go = ss.getItem("cos_go");
   ss.removeItem("cos_go");
-  var cur = parseInt(ss.getItem("cos_char"), 10);
+  var cur = parseInt(localStorage.getItem("cos_char"), 10);
+  if (!(cur >= 0 && cur < COS_CHARS.length)) cur = parseInt(ss.getItem("cos_char"), 10);
   if (!(cur >= 0 && cur < COS_CHARS.length)) cur = 0;
+  try {
+    var savedLooks = JSON.parse(localStorage.getItem("cos_outfits") || "{}");
+    Object.keys(savedLooks).forEach(function (key) {
+      var idx = Number(key), outfit = savedLooks[key];
+      if (COS_CHARS[idx] && outfit) {
+        if (Number.isInteger(outfit.shirt)) COS_CHARS[idx].look.shirt = outfit.shirt;
+        if (Number.isInteger(outfit.pants)) COS_CHARS[idx].look.pants = outfit.pants;
+      }
+    });
+  } catch (e) {}
   window.COS_SEL = cur;
   window.COS_LOOK = function () { return COS_CHARS[COS_SEL].look; };
 
@@ -367,17 +388,14 @@ var COS_CHARS = [
     $("mPortrait").innerHTML = portrait(c);
     $("mName").textContent = c.name;
     $("mRole").textContent = c.role;
-    $("mDots").innerHTML = COS_CHARS.map(function (_, i) {
-      return '<button class="m-dot' + (i === cur ? ' on' : '') + '" data-i="' + i + '" aria-label="Personaj ' + (i + 1) + '"></button>';
-    }).join("");
   }
-  function step(d) { cur = (cur + d + COS_CHARS.length) % COS_CHARS.length; show(); }
   function openModal(m) { m.style.display = "flex"; }
   function closeModal(m) { m.style.display = "none"; }
   // Telegram authentication uses a same-tab return ticket so browser popup restrictions cannot lose the result.
   var COS_AUTH_ORIGIN = "https://city-of-shadows-auth.abduxoliq221.workers.dev";
   function play() {
     ss.setItem("cos_char", String(cur));
+    localStorage.setItem("cos_char", String(cur));
     ss.setItem("cos_go", "1");
     location.reload();
   }
@@ -437,10 +455,25 @@ var COS_CHARS = [
   if (go) { menu.style.display = "none"; start.style.display = "flex"; }
   else { start.style.display = "none"; menu.style.display = "flex"; }
 
-  $("mDots").onclick = function (e) { var i = e.target.getAttribute("data-i"); if (i !== null) { cur = +i; show(); } };
-  $("mPrev").onclick = function () { step(-1); };
-  $("mNext").onclick = function () { step(1); };
-  $("mChar").onclick = function () { step(1); };
+  $("mWardrobe").onclick = function () {
+    var look = COS_CHARS[cur].look;
+    $("wardShirt").value = "#" + look.shirt.toString(16).padStart(6, "0");
+    $("wardPants").value = "#" + look.pants.toString(16).padStart(6, "0");
+    openModal($("wardrobe"));
+  };
+  $("wardClose").onclick = function () { closeModal($("wardrobe")); };
+  $("wardSave").onclick = function () {
+    var look = COS_CHARS[cur].look;
+    look.shirt = parseInt($("wardShirt").value.slice(1), 16);
+    look.pants = parseInt($("wardPants").value.slice(1), 16);
+    try {
+      var outfits = JSON.parse(localStorage.getItem("cos_outfits") || "{}");
+      outfits[cur] = { shirt: look.shirt, pants: look.pants };
+      localStorage.setItem("cos_outfits", JSON.stringify(outfits));
+    } catch (e) {}
+    show();
+    closeModal($("wardrobe"));
+  };
   $("mPlay").onclick = startTelegramLogin;
   $("mSet").onclick = function () { openModal(settings); };
   $("mHelp").onclick = function () { openModal(help); };
