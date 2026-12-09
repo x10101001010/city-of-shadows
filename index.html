@@ -1923,7 +1923,8 @@ var COS_CHARS = [
       updateFoot(dt);
     }
     updateTraffic(dt);
-    for (var i = 0; i < cars.length; i++) if (cars[i] !== driving) { if (cars[i].ai) aiStep(cars[i], dt); else stepCar(cars[i], dt, false, false, 0, true); }   // AI drives; others parked
+    for (var i = 0; i < cars.length; i++) if (cars[i] !== driving && !cars[i].crashed) { if (cars[i].ai) aiStep(cars[i], dt); else stepCar(cars[i], dt, false, false, 0, true); }   // AI drives; others parked
+    updateIncidents(dt);
     updateCamera(dt);
     stepWalkShops(dt); updateNPCs(dt);
     updateHud(dt);
@@ -1973,7 +1974,8 @@ var COS_CHARS = [
     var lim = Math.min(gfx.view * 0.5, 160), dist = rand(30, lim * 0.9) * (Math.random() < 0.5 ? -1 : 1);
     n.along = Math.random() < 0.5 ? "z" : "x";
     var k = Math.max(-N / 2, Math.min(N / 2, Math.round((n.along === "z" ? px : pz) / P) + Math.floor(rand(-2, 3))));
-    n.line = k * P + side * NPC_OFF; n.side = side;
+    // Vendors and their stalls stand farther back from the road so they never occupy crosswalks.
+    n.line = k * P + side * (NPC_OFF + (n.type === "vendor" ? 3.2 : 0)); n.side = side;
     n.t = (n.along === "z" ? pz : px) + dist;
     n.sgn = Math.random() < 0.5 ? 1 : -1;
     n.timer = rand(6, 18);
@@ -2230,6 +2232,102 @@ var COS_CHARS = [
       if (aiSpawn(c, 0, 0, i < 5 ? 14 : 40, 300)) c.pend = false;
     }
   })();
+
+  // ---------- Traffic incidents, NPC drivers and police response ----------
+  // A fast collision with an AI traffic car tips it onto its side and makes its driver react.
+  var incidentDrivers = [], policeUnit = null, policeCallQueue = 0, policeCallActive = false;
+  function incidentTarget() { return driving ? driving.g.position : player.position; }
+  function triggerTrafficIncident(c) {
+    if (!c || c.crashed || !c.ai || c === driving) return;
+    c.crashed = true; c.ai = false; c.speed = 0; aiRelease(c);
+    c.g.position.y = 0.48;
+    c.g.rotation.z = (Math.random() < 0.5 ? -1 : 1) * 1.28;
+    var h = makeHuman({ skin: 0xc68642, skinD: 0xa06a33, hair: 0x17120f,
+      shirt: npcPick([0x273c75, 0x6a994e, 0x8e3b46, 0x3d405b]), pants: 0x292929, shoes: 0x171717, long: false });
+    var side = Math.random() < 0.5 ? -1 : 1;
+    h.root.position.set(c.g.position.x + Math.cos(c.heading) * side * 2.0, 0, c.g.position.z - Math.sin(c.heading) * side * 2.0);
+    h.root.rotation.y = Math.atan2(incidentTarget().x - h.root.position.x, incidentTarget().z - h.root.position.z);
+    scene.add(h.root);
+    var mode = Math.random() < 0.5 ? "chase" : "call";
+    incidentDrivers.push({ h: h, mode: mode, timer: mode === "call" ? 3.2 : 34, alerted: false });
+    toast(mode === "chase" ? "Haydovchi mashinadan tushib sizni quvmoqda!" : "Haydovchi militsiyaga qo'ng'iroq qilmoqda!");
+  }
+  function dispatchPolice() {
+    if (policeUnit) return;
+    var target = incidentTarget(), a = Math.random() * Math.PI * 2, dist = 95;
+    var x = target.x + Math.sin(a) * dist, z = target.z + Math.cos(a) * dist;
+    var h = Math.atan2(target.x - x, target.z - z);
+    var c = makeCar(specs.sedan, 0xf4f4f4, x, z, h);
+    c.speed = 0; c.policeAge = 0; c.policeMode = "chase"; c.policeCatchWait = 0;
+    var red = new THREE.MeshBasicMaterial({ color: 0xff2020 });
+    var blue = new THREE.MeshBasicMaterial({ color: 0x176bff });
+    var lr = box(0.34, 0.13, 0.22, red, -0.24, 1.25, 0.12, c.body);
+    var lb = box(0.34, 0.13, 0.22, blue, 0.24, 1.25, 0.12, c.body);
+    c.siren = [lr, lb]; c.sirenMats = [red, blue];
+    policeUnit = c;
+    toast("Militsiya chaqirildi! Patrul siz tomonga yo'l oldi.");
+  }
+  function updateIncidents(dt) {
+    checkTrafficImpact();
+    var target = incidentTarget(), i, d, dx, dz, h, sp;
+    // NPC driver either chases the player on foot or calls the police.
+    for (i = incidentDrivers.length - 1; i >= 0; i--) {
+      var dr = incidentDrivers[i], root = dr.h.root;
+      dr.timer -= dt;
+      if (dr.mode === "call") {
+        animateHuman(dr.h, dt, 0, true, 0);
+        dr.h.p.armR.rotation.x += (-1.25 - dr.h.p.armR.rotation.x) * Math.min(1, dt * 5);
+        dr.h.p.foreR.rotation.x += (-0.9 - dr.h.p.foreR.rotation.x) * Math.min(1, dt * 5);
+        if (dr.timer <= 0) { dr.mode = "done"; scene.remove(root); incidentDrivers.splice(i, 1); dispatchPolice(); }
+        continue;
+      }
+      if (dr.mode === "chase") {
+        dx = target.x - root.position.x; dz = target.z - root.position.z; d = Math.hypot(dx, dz) || 1;
+        root.rotation.y = Math.atan2(dx, dz);
+        if (d > 2.4) { root.position.x += dx / d * 3.6 * dt; root.position.z += dz / d * 3.6 * dt; }
+        animateHuman(dr.h, dt, d > 2.4 ? 3.6 : 0, true, 0);
+        if (!dr.alerted && d <= 2.4) { dr.alerted = true; toast("Haydovchi sizga yetib oldi!"); }
+        if (dr.timer <= 0) { scene.remove(root); incidentDrivers.splice(i, 1); }
+      }
+    }
+    // A police patrol pursues for at most 60 seconds, then leaves if it cannot reach the player.
+    if (policeUnit) {
+      var pc = policeUnit, pp = pc.g.position;
+      pc.policeAge += dt;
+      dx = target.x - pp.x; dz = target.z - pp.z; d = Math.hypot(dx, dz) || 1;
+      if (pc.policeMode === "chase" && d < 5.2) {
+        pc.policeMode = "caught"; pc.policeCatchWait = 2.5; pc.speed = 0;
+        toast("Militsiya sizni to'xtatdi!");
+      }
+      if (pc.policeMode === "chase" && pc.policeAge >= 60) {
+        pc.policeMode = "leave"; toast("Militsiya 1 daqiqada yetib kelolmadi va ortga qaytdi.");
+      }
+      if (pc.policeMode === "caught") {
+        pc.policeCatchWait -= dt;
+        if (pc.policeCatchWait <= 0) { scene.remove(pc.g); policeUnit = null; }
+      } else {
+        if (pc.policeMode === "leave") { dx = pp.x - target.x; dz = pp.z - target.z; d = Math.hypot(dx, dz) || 1; }
+        h = Math.atan2(dx, dz); pc.heading = h; pc.g.rotation.y = h;
+        sp = pc.policeMode === "chase" ? 17 : 13;
+        pp.x += Math.sin(h) * sp * dt; pp.z += Math.cos(h) * sp * dt;
+        for (i = 0; i < pc.wheels.length; i++) pc.wheels[i].mesh.rotation.x += sp / pc.s.wr * dt;
+        pc.sirenMats[0].color.setHex(Math.sin(pc.policeAge * 12) > 0 ? 0xff2020 : 0x551111);
+        pc.sirenMats[1].color.setHex(Math.sin(pc.policeAge * 12) < 0 ? 0x176bff : 0x111b55);
+        if (pc.policeMode === "leave" && d > 150) { scene.remove(pc.g); policeUnit = null; }
+      }
+    }
+  }
+  // Detect high-speed contact between the player's car and moving NPC traffic.
+  function checkTrafficImpact() {
+    if (!driving || Math.abs(driving.speed) < 8) return;
+    var p = driving.g.position;
+    for (var i = 0; i < aiCars.length; i++) {
+      var c = aiCars[i];
+      if (!c.ai || c.pend || c.crashed || c === driving) continue;
+      var q = c.g.position, dx = q.x - p.x, dz = q.z - p.z;
+      if (dx * dx + dz * dz < 25 && Math.abs(c.speed) > 2) { triggerTrafficIncident(c); break; }
+    }
+  }
 
   // ---------- Graphics settings logic ----------
   var $g = function (id) { return document.getElementById(id); };
