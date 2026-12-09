@@ -385,25 +385,47 @@ var COS_CHARS = [
     // The Worker returns to this game's fixed GitHub Pages URL after checking Telegram membership.
     location.href = COS_AUTH_ORIGIN + "/login";
   }
+  async function verifyTelegramTicket(ticket) {
+    var response = await fetch(COS_AUTH_ORIGIN + "/verify?ticket=" + encodeURIComponent(ticket), { cache: "no-store" });
+    var result = await response.json();
+    if (!response.ok || result.ok !== true) throw new Error("ticket_invalid");
+    return result;
+  }
   async function finishTelegramReturn() {
+    // If this reload was deliberately triggered after successful login, do not start another verification loop.
+    if (go) return;
     var params = new URLSearchParams(location.search);
-    var ticket = params.get("cos_ticket");
+    var returnedTicket = params.get("cos_ticket");
+    var savedTicket = null;
+    try { savedTicket = localStorage.getItem("cos_telegram_ticket"); } catch (e) {}
+    var ticket = returnedTicket || savedTicket;
     if (!ticket) return;
     try {
-      var response = await fetch(COS_AUTH_ORIGIN + "/verify?ticket=" + encodeURIComponent(ticket), { cache: "no-store" });
-      var result = await response.json();
-      if (!response.ok || result.ok !== true) throw new Error("ticket_invalid");
+      var result = await verifyTelegramTicket(ticket);
+      // Keep the signed ticket locally so a normal page refresh can restore the verified session.
+      try {
+        localStorage.setItem("cos_telegram_ticket", ticket);
+        localStorage.setItem("cos_telegram_user", JSON.stringify(result.user || {}));
+      } catch (e) {}
       ss.setItem("cos_telegram_user", JSON.stringify(result.user || {}));
       ss.setItem("cos_telegram_verified", "1");
-      params.delete("cos_ticket");
-      var cleanUrl = location.pathname + (params.toString() ? "?" + params.toString() : "") + location.hash;
-      history.replaceState(null, "", cleanUrl);
+      if (returnedTicket) {
+        params.delete("cos_ticket");
+        var cleanUrl = location.pathname + (params.toString() ? "?" + params.toString() : "") + location.hash;
+        history.replaceState(null, "", cleanUrl);
+      }
       play();
     } catch (e) {
-      params.delete("cos_ticket");
-      var cleanUrl = location.pathname + (params.toString() ? "?" + params.toString() : "") + location.hash;
-      history.replaceState(null, "", cleanUrl);
-      alert("Telegram tasdiqlash natijasini o‘yinga olib kelib bo‘lmadi. Iltimos, qayta urinib ko‘ring.");
+      try {
+        localStorage.removeItem("cos_telegram_ticket");
+        localStorage.removeItem("cos_telegram_user");
+      } catch (err) {}
+      if (returnedTicket) {
+        params.delete("cos_ticket");
+        var cleanUrl = location.pathname + (params.toString() ? "?" + params.toString() : "") + location.hash;
+        history.replaceState(null, "", cleanUrl);
+        alert("Telegram tasdiqlash natijasini o‘yinga olib kelib bo‘lmadi. Iltimos, qayta urinib ko‘ring.");
+      }
     }
   }
 
