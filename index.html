@@ -374,11 +374,39 @@ var COS_CHARS = [
   function step(d) { cur = (cur + d + COS_CHARS.length) % COS_CHARS.length; show(); }
   function openModal(m) { m.style.display = "flex"; }
   function closeModal(m) { m.style.display = "none"; }
+  // Telegram authentication uses a same-tab return ticket so browser popup restrictions cannot lose the result.
+  var COS_AUTH_ORIGIN = "https://city-of-shadows-auth.abduxoliq221.workers.dev";
   function play() {
     ss.setItem("cos_char", String(cur));
     ss.setItem("cos_go", "1");
     location.reload();
   }
+  function startTelegramLogin() {
+    // The Worker returns to this game's fixed GitHub Pages URL after checking Telegram membership.
+    location.href = COS_AUTH_ORIGIN + "/login";
+  }
+  async function finishTelegramReturn() {
+    var params = new URLSearchParams(location.search);
+    var ticket = params.get("cos_ticket");
+    if (!ticket) return;
+    try {
+      var response = await fetch(COS_AUTH_ORIGIN + "/verify?ticket=" + encodeURIComponent(ticket), { cache: "no-store" });
+      var result = await response.json();
+      if (!response.ok || result.ok !== true) throw new Error("ticket_invalid");
+      ss.setItem("cos_telegram_user", JSON.stringify(result.user || {}));
+      ss.setItem("cos_telegram_verified", "1");
+      params.delete("cos_ticket");
+      var cleanUrl = location.pathname + (params.toString() ? "?" + params.toString() : "") + location.hash;
+      history.replaceState(null, "", cleanUrl);
+      play();
+    } catch (e) {
+      params.delete("cos_ticket");
+      var cleanUrl = location.pathname + (params.toString() ? "?" + params.toString() : "") + location.hash;
+      history.replaceState(null, "", cleanUrl);
+      alert("Telegram tasdiqlash natijasini o‘yinga olib kelib bo‘lmadi. Iltimos, qayta urinib ko‘ring.");
+    }
+  }
+
 
   var mobile = ('ontouchstart' in window || navigator.maxTouchPoints > 0) && Math.min(window.innerWidth, window.innerHeight) < 820;
   window.COS_MOBILE = mobile;
@@ -391,11 +419,12 @@ var COS_CHARS = [
   $("mPrev").onclick = function () { step(-1); };
   $("mNext").onclick = function () { step(1); };
   $("mChar").onclick = function () { step(1); };
-  $("mPlay").onclick = play;
+  $("mPlay").onclick = startTelegramLogin;
   $("mSet").onclick = function () { openModal(settings); };
   $("mHelp").onclick = function () { openModal(help); };
   $("sClose").onclick = function () { closeModal(settings); };
   $("hClose").onclick = function () { closeModal(help); };
+  finishTelegramReturn();
   $("openSettings").onclick = function () { openModal(settings); };
   $("openHelp").onclick = function () { openModal(help); };
 
